@@ -45,7 +45,7 @@ def preprocess(path):
 def main():
     if not MODEL.exists() or not LABELS.exists():
         export()
-    image = sys.argv[1] if len(sys.argv) > 1 else "tabletop-object-grid.png"
+    image = sys.argv[1] if len(sys.argv) > 1 else "../images/tabletop-object-grid.png"
     labels = json.loads(LABELS.read_text())
     sess = ort.InferenceSession(str(MODEL), providers=["CPUExecutionProvider"])
     logits = sess.run(None, {"input": preprocess(image)})[0][0]
