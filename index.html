@@ -7,13 +7,16 @@
   { "imports": { "onnxruntime-web/webgpu": "./node_modules/onnxruntime-web/dist/ort.webgpu.min.mjs" } }
 </script>
 <style>
+  #legend { list-style: none; padding: 0; }
+  #legend span { display: inline-block; width: 1em; height: 1em; margin-right: .4em; vertical-align: middle; }
   canvas { display: block; max-width: 100%; cursor: crosshair; touch-action: none; border: 1px solid #ccc; }
 </style>
 </head>
 <body>
 <label>Image: <input type="file" id="file" accept="image/*"></label>
 <p id="status" role="status">Loading model…</p>
-<canvas id="view" width="0" height="0" aria-label="Image. Drag a box to classify that region."></canvas>
+<canvas id="view" width="0" height="0" aria-label="Image. Drag a box to classify that region; boxes larger than 224 px are tiled."></canvas>
+<ul id="legend" aria-label="Tile labels"></ul>
 <script type="module">
 import * as ort from 'onnxruntime-web/webgpu';
 
@@ -25,6 +28,7 @@ const MEAN = [0.485, 0.456, 0.406];
 const STD = [0.229, 0.224, 0.225];
 
 const status = document.getElementById('status');
+const legend = document.getElementById('legend');
 const view = document.getElementById('view');
 const ctx = view.getContext('2d');
 const crop = new OffscreenCanvas(SIZE, SIZE);
@@ -66,11 +70,39 @@ function top1(logits) {
   return { index: best, prob: 1 / sum };
 }
 
-let session, ep, labels, bmp, scale = 1, box = null, drag = null;
+// Distinct-ish stable color per ImageNet class (golden-angle hue steps).
+const color = (index, alpha) => `hsl(${(index * 137.508) % 360} 85% 50% / ${alpha})`;
+
+// Cover the box with SIZE×SIZE tiles at native resolution. `cell` is the non-overlapping grid cell drawn
+// in the overlay; `src` is the pixels fed to the model. The last row/column's src is shifted back to end
+// at the box edge, so it overlaps its neighbour instead of running off the box. A box side shorter than
+// SIZE gives one tile on that axis, stretched to SIZE (the step-3 single-crop behaviour).
+function tilesFor(b) {
+  const spans = (o, len) => {
+    const out = [];
+    for (let p = 0; p < len; p += SIZE)
+      out.push({ c: o + p, cl: Math.min(SIZE, len - p), s: o + Math.min(p, Math.max(len - SIZE, 0)), sl: Math.min(SIZE, len) });
+    return out;
+  };
+  const cols = spans(b.x, b.w);
+  return spans(b.y, b.h).flatMap(r => cols.map(c => ({
+    cell: { x: c.c, y: r.c, w: c.cl, h: r.cl },
+    src: { x: c.s, y: r.s, w: c.sl, h: r.sl },
+  })));
+}
+
+let session, ep, labels, bmp, scale = 1, box = null, drag = null, tiles = [];
 
 function redraw() {
   if (!bmp) return;
   ctx.drawImage(bmp, 0, 0, view.width, view.height);
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = 'rgb(255 255 255 / 0.6)';
+  for (const { cell: c, index } of tiles) {
+    ctx.fillStyle = color(index, 0.4);
+    ctx.fillRect(c.x * scale, c.y * scale, c.w * scale, c.h * scale);
+    ctx.strokeRect(c.x * scale, c.y * scale, c.w * scale, c.h * scale);
+  }
   const b = drag ?? box;
   if (!b) return;
   ctx.lineWidth = 2;
@@ -93,26 +125,54 @@ function boxFrom(a, b) {
   return { x, y, w: Math.round(Math.max(a.x, b.x)) - x, h: Math.round(Math.max(a.y, b.y)) - y };
 }
 
-// One inference at a time; if boxes arrive while busy, only the latest one runs next.
-let running = false, pending = null;
-async function classify(b) {
-  if (running) { pending = b; return; }
-  running = true;
+function renderLegend() {
+  const byClass = new Map();
+  for (const { index, prob } of tiles) {
+    const e = byClass.get(index) ?? { index, n: 0, sum: 0 };
+    e.n++; e.sum += prob;
+    byClass.set(index, e);
+  }
+  legend.replaceChildren(...[...byClass.values()].sort((a, b) => b.n - a.n).map(({ index, n, sum }) => {
+    const li = document.createElement('li');
+    const sw = document.createElement('span');
+    sw.style.background = color(index, 1);
+    li.append(sw, `${labels[index]} — ${n} tile${n > 1 ? 's' : ''}, mean ${(sum / n * 100).toFixed(1)}%`);
+    return li;
+  }));
+}
+
+// Runs are serialized through `queue` (one session.run at a time). A newer box or image bumps `job`,
+// which makes the older job stop at its next tile.
+let job = 0, queue = Promise.resolve();
+function classify(b) {
+  const id = ++job;
+  queue = queue.then(() => runJob(b, id));
+}
+
+async function runJob(b, id) {
+  if (id !== job) return;
+  const list = tilesFor(b);
+  tiles = [];
+  legend.replaceChildren();
+  redraw();
+  const t0 = performance.now();
   try {
-    const input = toTensor(bmp, b);
-    const t = performance.now();
-    const { logits } = await session.run({ input });
-    const ms = performance.now() - t;
-    const { index, prob } = top1(logits.data);
-    status.textContent = `${labels[index]} — ${(prob * 100).toFixed(1)}%  ` +
-      `(box ${b.w}×${b.h} at ${b.x},${b.y}; ${ep}, ${ms.toFixed(1)} ms)`;
+    for (const [i, t] of list.entries()) {
+      status.textContent = `Classifying tile ${i + 1}/${list.length}…`;
+      const { logits } = await session.run({ input: toTensor(bmp, t.src) });
+      if (id !== job) return; // replaced by a newer box or image
+      tiles.push({ ...t, ...top1(logits.data) });
+      redraw();
+    }
+    const ms = performance.now() - t0;
+    status.textContent = list.length === 1
+      ? `${labels[tiles[0].index]} — ${(tiles[0].prob * 100).toFixed(1)}%  (box ${b.w}×${b.h} at ${b.x},${b.y}; ${ep}, ${ms.toFixed(1)} ms)`
+      : `${list.length} tiles of ${SIZE} px over box ${b.w}×${b.h} at ${b.x},${b.y}; ${ep}, ${ms.toFixed(0)} ms (${(ms / list.length).toFixed(1)} ms/tile)`;
+    renderLegend();
   } catch (e) {
     status.textContent = `Inference failed: ${e.message}`;
     console.error(e);
-  } finally {
-    running = false;
   }
-  if (pending) { const next = pending; pending = null; classify(next); }
 }
 
 view.addEventListener('pointerdown', e => {
@@ -153,6 +213,9 @@ document.getElementById('file').addEventListener('change', async e => {
   view.width = Math.round(bmp.width * scale);
   view.height = Math.round(bmp.height * scale);
   box = drag = null;
+  tiles = [];
+  job++; // cancel any job still running on the old image
+  legend.replaceChildren();
   redraw();
   status.textContent = session ? `Drag a box on the image. (${ep})` : 'Loading model…';
 });
