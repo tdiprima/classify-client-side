@@ -1,0 +1,181 @@
+<!doctype html>
+<!--
+  Runs an image model 100% in the browser. The image never leaves this machine.
+
+  Run:   python3 -m http.server 8000     (in this folder)
+  Open:  http://localhost:8000
+
+  First load downloads the model (~15 MB) from Hugging Face. After that it is cached.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>No Server, No Cry</title>
+  <style>
+    body   { font-family: system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
+    /* touch-action: none lets a finger drag draw a box instead of scrolling the page */
+    canvas { max-width: 100%; margin-top: 1rem; cursor: crosshair; touch-action: none; }
+  </style>
+</head>
+<body>
+  <h1>No Server, No Cry</h1>
+  <p>
+    Pick an image. The model runs on your GPU, inside this tab.<br>
+    Drag a box on the image to ask about just that region. Click the image to ask about all of it.
+  </p>
+
+  <label for="picker">Image:</label>
+  <input id="picker" type="file" accept="image/*" disabled>
+
+  <p id="status" role="status">Loading model...</p>
+  <canvas id="canvas" hidden>Your chosen image</canvas>
+  <ol id="results"></ol>
+
+  <script type="module">
+    // Transformers.js runs ONNX models in the browser. Version is pinned on purpose.
+    import { pipeline } from "https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2";
+
+    // To try a different model, change this to any image-classification
+    // model on huggingface.co that has ONNX files.
+    const MODEL = "onnx-community/mobilenetv4_conv_small.e2400_r224_in1k";
+
+    const picker  = document.getElementById("picker");
+    const status  = document.getElementById("status");
+    const canvas  = document.getElementById("canvas");
+    const results = document.getElementById("results");
+    const pen     = canvas.getContext("2d");
+
+    // Step 1: pick the fastest engine this browser has.
+    // WebGPU = graphics card. WASM = plain CPU (slower, works everywhere).
+    const device = navigator.gpu ? "webgpu" : "wasm";
+
+    // Step 2: download the model and get it ready.
+    let classifier;
+    try {
+      classifier = await pipeline("image-classification", MODEL, { device });
+      status.textContent = `Model ready (running on ${device}). Pick an image.`;
+      picker.disabled = false;
+    } catch (error) {
+      status.textContent = `Could not load model: ${error.message}`;
+    }
+
+    // Step 3: when the user picks an image, show it and classify all of it.
+    let image; // the picked image, at full size
+
+    picker.addEventListener("change", async () => {
+      const file = picker.files[0];
+      if (!file) return;
+
+      const imageUrl = URL.createObjectURL(file); // local link to the file, no upload
+      try {
+        const picked = new Image();
+        picked.src = imageUrl;
+        await picked.decode();
+        image = picked;
+      } catch {
+        status.textContent = "Could not read that image.";
+        return;
+      } finally {
+        URL.revokeObjectURL(imageUrl);
+      }
+
+      // The canvas holds the image at full size. CSS shrinks it to fit the page.
+      canvas.width = image.naturalWidth;
+      canvas.height = image.naturalHeight;
+      canvas.hidden = false;
+      draw();
+      classify(wholeImage());
+    });
+
+    // Step 4: let the user drag a box on the image, then classify that region.
+    let dragStart = null; // where the drag began, in image pixels
+
+    canvas.addEventListener("pointerdown", (event) => {
+      dragStart = imagePoint(event);
+      canvas.setPointerCapture(event.pointerId); // keep getting events if the pointer leaves the canvas
+    });
+
+    canvas.addEventListener("pointermove", (event) => {
+      if (dragStart) draw(boxBetween(dragStart, imagePoint(event)));
+    });
+
+    canvas.addEventListener("pointerup", (event) => {
+      if (!dragStart) return;
+      const box = boxBetween(dragStart, imagePoint(event));
+      dragStart = null;
+
+      const tooSmall = box.width < 5 || box.height < 5; // a click, not a drag
+      if (tooSmall) draw();
+      classify(tooSmall ? wholeImage() : box);
+    });
+
+    // Run the model on one box of the image and show its guesses.
+    let busy = false;
+
+    async function classify(box) {
+      if (busy) return; // one question at a time
+      busy = true;
+      results.replaceChildren();
+      status.textContent = "Thinking...";
+
+      try {
+        // Copy just the box onto a hidden canvas, then hand that picture to the model.
+        const crop = new OffscreenCanvas(box.width, box.height);
+        crop.getContext("2d").drawImage(image, box.x, box.y, box.width, box.height, 0, 0, box.width, box.height);
+        const cropUrl = URL.createObjectURL(await crop.convertToBlob());
+
+        const start = performance.now();
+        const guesses = await classifier(cropUrl); // [{ label, score }, ...]
+        const ms = Math.round(performance.now() - start);
+        URL.revokeObjectURL(cropUrl);
+
+        for (const { label, score } of guesses) {
+          const item = document.createElement("li");
+          item.textContent = `${label}: ${(score * 100).toFixed(1)}%`;
+          results.append(item);
+        }
+        status.textContent = `Done in ${ms} ms on ${device}. Region: ${box.width} x ${box.height} pixels.`;
+      } catch (error) {
+        status.textContent = `Model failed: ${error.message}`;
+      } finally {
+        busy = false;
+      }
+    }
+
+    // Paint the image, plus the selection box if there is one.
+    function draw(box) {
+      pen.drawImage(image, 0, 0);
+      if (!box) return;
+      pen.strokeStyle = "red";
+      pen.lineWidth = Math.max(2, canvas.width / 300); // stays visible on big images
+      pen.strokeRect(box.x, box.y, box.width, box.height);
+    }
+
+    // Turn a pointer position on the page into a pixel position on the image.
+    function imagePoint(event) {
+      const shown = canvas.getBoundingClientRect();
+      const scale = canvas.width / shown.width; // image pixels per screen pixel
+      const keepInside = (value, max) => Math.round(Math.min(Math.max(value, 0), max));
+      return {
+        x: keepInside((event.clientX - shown.left) * scale, canvas.width),
+        y: keepInside((event.clientY - shown.top) * scale, canvas.height),
+      };
+    }
+
+    // The box with corners at points a and b. Works for a drag in any direction.
+    function boxBetween(a, b) {
+      return {
+        x: Math.min(a.x, b.x),
+        y: Math.min(a.y, b.y),
+        width: Math.abs(a.x - b.x),
+        height: Math.abs(a.y - b.y),
+      };
+    }
+
+    function wholeImage() {
+      return { x: 0, y: 0, width: canvas.width, height: canvas.height };
+    }
+  </script>
+</body>
+</html>
