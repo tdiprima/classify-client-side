@@ -309,3 +309,13 @@ Based on the README's tiger test: a 612 × 408 tiger photo in Chrome with WebGPU
 It loads a small image-recognition model into the browser tab, on the GPU if it can and the CPU if it can't. It reads your picture straight from disk into a canvas. It turns your mouse drag into a rectangle of real image pixels, or uses the whole image if you just click. It cuts that rectangle out into a hidden canvas and hands the cut-out to the model. Then it prints the model's top guesses as percentages, with how long it took.
 
 **Picture in → crop the part you care about → tiny model on your own GPU → ranked guesses out.** No server ever sees the image.
+
+---
+
+**MobileNetV4** = A 15 MB model trained on 1,000 ImageNet categories to recognise patterns in pictures.
+
+**WebGPU** = A browser feature that uses your graphics processor to do the model's maths.
+
+**Transformers.js** = resizes the image copy to fit the model.
+
+<br>
