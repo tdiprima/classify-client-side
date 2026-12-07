@@ -1,32 +1,6 @@
 # How This System Works
 
-## 1. What It Does
-
-"No Server, No Cry" is a web page that tells you what is in a picture. It runs the AI model **inside your browser tab**. There is no backend server. Your image never leaves your machine.
-
-You can ask about the whole picture, or drag a box and ask about just one part of it.
-
-**Input → What the system does → Final output**
-
-```
-An image file on your computer
-  (plus, optionally, a box you drag on it)
-        │
-        ▼
-Cut out the region you care about, feed it to a small
-vision model running on your GPU (or CPU), read its guesses
-        │
-        ▼
-A ranked list of labels with confidence percentages
-  e.g.  tiger, Panthera tigris: 72.2%
-        + a status line: time taken, engine used, region size
-```
-
-The entire app is one file: `index.html`. About 150 lines of plain JavaScript, no build step, one external library (Transformers.js 4.3.2).
-
----
-
-## 2. The Whole Process in 60 Seconds
+## 1. The Whole Process in 60 Seconds
 
 1. **Page opens.** The script checks whether the browser has WebGPU. If yes, it plans to use the graphics card. If no, it falls back to WebAssembly on the CPU.
 2. **Model loads.** It downloads a ~15 MB image model (MobileNetV4) from Hugging Face and prepares it to run. The file picker stays disabled until this finishes.
@@ -73,7 +47,7 @@ The entire app is one file: `index.html`. About 150 lines of plain JavaScript, n
 
 ---
 
-## 3. The Major Jobs
+## 2. The Major Jobs
 
 ### Job 1: Pick the Compute Engine
 
@@ -231,7 +205,7 @@ The status `<p>` has `role="status"`, so screen readers announce updates like "T
 
 ---
 
-## 4. How the Pieces Work Together
+## 3. How the Pieces Work Together
 
 ```
 Job 1 ──device──▶ Job 2 ──classifier──────────────────────┐
@@ -254,7 +228,7 @@ Shared state is just a few script-level variables: `classifier`, `image`, `dragS
 
 ---
 
-## 5. Important External Pieces
+## 4. Important External Pieces
 
 | Piece | Role in the process |
 | --- | --- |
@@ -268,7 +242,7 @@ Shared state is just a few script-level variables: `classifier`, `image`, `dragS
 
 ---
 
-## 6. End-to-End Example
+## 5. End-to-End Example
 
 Based on the README's tiger test: a 612 × 408 tiger photo in Chrome with WebGPU.
 
@@ -304,7 +278,7 @@ Based on the README's tiger test: a 612 × 408 tiger photo in Chrome with WebGPU
 
 ---
 
-## 7. The Simplest Mental Model
+## 6. The Simplest Mental Model
 
 It loads a small image-recognition model into the browser tab, on the GPU if it can and the CPU if it can't. It reads your picture straight from disk into a canvas. It turns your mouse drag into a rectangle of real image pixels, or uses the whole image if you just click. It cuts that rectangle out into a hidden canvas and hands the cut-out to the model. Then it prints the model's top guesses as percentages, with how long it took.
 

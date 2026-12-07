@@ -1,33 +1,6 @@
 # How This System Works
 
-## 1. What It Does
-
-You open a web page, pick a picture, and drag a box over part of it. The page tells you what it thinks is inside the box ("banana — 99.7%"). If the box is big, the page chops it into squares and labels every square, painting each one a color.
-
-All the "thinking" happens **inside your browser**. No picture is ever uploaded. A neural network (ResNet18, trained on ImageNet) runs on your graphics card through WebGPU, or on your CPU through WebAssembly if WebGPU is not available.
-
-**Input → What the system does → Final output**
-
-```
-An image + a box you drag
-   → cut out the box, shrink/stretch it to 224×224, convert pixels to numbers,
-     run the neural network, turn its 1000 raw scores into one best guess
-   → a label + confidence (or a colored grid of labels for big boxes),
-     plus which engine ran and how many milliseconds it took
-```
-
-There are really **two programs** here:
-
-| Program | Language | When it runs | Job |
-|---|---|---|---|
-| `export_and_reference.py` | Python | Once, on your machine, before you use the page | Builds the two files the page needs (`model.onnx`, `labels.json`), and acts as a "known good answer" checker |
-| `index.html` | JavaScript, in the browser | Every time you use the page | The actual app: load model, take your box, classify, draw results |
-
-The Python script is the factory. The web page is the product.
-
----
-
-## 2. The Whole Process in 60 Seconds
+## 1. The Whole Process in 60 Seconds
 
 **One-time setup (Python):**
 
@@ -75,7 +48,7 @@ The Python script is the factory. The web page is the product.
 
 ---
 
-## 3. The Major Jobs
+## 2. The Major Jobs
 
 ### Job 1: Build the model file and the label list (Python, one time)
 
@@ -302,7 +275,7 @@ If a run throws, the status shows `Inference failed: ...`.
 
 ---
 
-## 4. How the Pieces Work Together
+## 3. How the Pieces Work Together
 
 ```
 Python export ──► model.onnx ─────────────┐
@@ -334,7 +307,7 @@ The important hand-offs:
 
 ---
 
-## 5. Important External Pieces
+## 4. Important External Pieces
 
 | Piece | Role |
 |---|---|
@@ -351,7 +324,7 @@ The important hand-offs:
 
 ---
 
-## 6. End-to-End Example
+## 5. End-to-End Example
 
 Image: `tabletop-object-grid.png`, showing a banana, orange, mug, keyboard, shoe, and cat on a table.
 
@@ -379,7 +352,7 @@ Image: `tabletop-object-grid.png`, showing a banana, orange, mug, keyboard, shoe
 
 ---
 
-## 7. The Simplest Mental Model
+## 6. The Simplest Mental Model
 
 It's a pre-trained photo classifier moved into the browser.
 
