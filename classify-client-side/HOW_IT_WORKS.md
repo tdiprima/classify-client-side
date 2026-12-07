@@ -20,32 +20,6 @@
 11. For each tile: crop → resize to 224×224 → turn into normalized numbers → run model → pick the highest score → convert it to a percentage.
 12. Draw each tile's color on the image, show the label/score in the status line, and build a legend.
 
-```
-   ┌──────────────── ONE-TIME (Python) ────────────────┐
-   │ PyTorch ResNet18 ──► model.onnx                    │
-   │        weights.meta ──► labels.json                │
-   │ test image ──► same preprocessing ──► top-5 print  │
-   └────────────────────────┬──────────────────────────┘
-                            │ files sit next to index.html
-                            ▼
-   ┌──────────────── EVERY VISIT (browser) ────────────┐
-   │ fetch model + labels ─► pick WebGPU or WASM ─►     │
-   │ warm-up run ─► "Model ready"                       │
-   │                                                    │
-   │ user picks image ─► canvas                         │
-   │ user drags box  ─► box in image pixels             │
-   │        │                                           │
-   │        ▼                                           │
-   │   split into 224×224 tiles                         │
-   │        │  (for each tile, one at a time)           │
-   │        ▼                                           │
-   │   crop+resize ─► normalize ─► model ─► top-1       │
-   │        │                                           │
-   │        ▼                                           │
-   │   color tile, update status, build legend          │
-   └────────────────────────────────────────────────────┘
-```
-
 ---
 
 ## 2. The Major Jobs
@@ -68,18 +42,6 @@
 The model does **not** output words. It outputs a list of **1000 numbers**, one per ImageNet category. Example: "position 954 got the highest score." The model has no idea that position 954 means "banana." That mapping lives outside the model, in the training metadata (`weights.meta["categories"]`).
 
 `labels.json` is just that mapping, saved as a plain JSON array of 1000 strings, in the same order as the model's outputs:
-
-```
-index 0   → "tench"
-index 1   → "goldfish"
-...
-index 281 → "tabby"
-index 504 → "coffee mug"
-index 950 → "orange"
-index 954 → "banana"
-...
-index 999 → (last class)
-```
 
 So `labels[954]` is `"banana"`. Without this file the page could only ever say "class 954, 99.7%." It is a separate file because:
 
@@ -277,26 +239,6 @@ If a run throws, the status shows `Inference failed: ...`.
 
 ## 3. How the Pieces Work Together
 
-```
-Python export ──► model.onnx ─────────────┐
-            └──► labels.json ─────┐       │
-                                  │       ▼
-                                  │   Job 3: session (+ which engine)
-Job 4: image file ─► bmp, scale   │       │
-        │                         │       │
-        ▼                         │       │
-Job 5: drag ─► box (image px)     │       │
-        │                         │       │
-        ▼                         │       │
-Job 6: box ─► tiles {cell, src}   │       │
-        │                         │       │
-        ▼                         │       ▼
-Job 7: src ─► tensor ─► session.run ─► logits ─► {index, prob}
-        │                         │
-        ▼                         ▼
-Job 8: cell + index ─► colored grid;  labels[index] ─► text + legend
-```
-
 The important hand-offs:
 
 - **Export → browser.** The browser trusts three things the export fixed: the input name `input`, the shape `1×3×224×224`, and the class order. `labels.json` must come from the same model as `model.onnx`. The script writes both together for exactly this reason.
@@ -361,3 +303,5 @@ A Python script takes ResNet18, freezes it into `model.onnx`, and writes `labels
 You draw a box. The page cuts that box into 224×224 squares, turns each square's pixels into the exact numbers the model was trained on, and asks the model "which of your 1000 classes is this?" The model answers with a class number and a score. `labels.json` turns the number into a name, the number also picks a color, and the page paints the answer back onto your image.
 
 Python and the browser use the same recipe and the same model file, so the Python printout proves the browser is doing it right.
+
+<br>

@@ -11,40 +11,6 @@
 7. **Classify.** The chosen region is copied onto a hidden canvas, turned into an in-memory image file, and handed to the model.
 8. **Show results.** The model returns its top guesses with scores. They are listed as percentages, and the status line reports time, engine, and region size.
 
-```
- ┌────────────────┐     ┌────────────────┐     ┌──────────────────┐
- │ Pick engine    │ ──▶ │ Load model     │ ──▶ │ Enable picker    │
- │ WebGPU / WASM  │     │ (download/cache)│    │                  │
- └────────────────┘     └────────────────┘     └────────┬─────────┘
-                                                         │ user picks file
-                                                         ▼
-                                              ┌──────────────────────┐
-                                              │ Decode image locally │
-                                              │ paint on canvas      │
-                                              └──────────┬───────────┘
-                                                         │
-                     ┌───────────────────────────────────┤
-                     │ auto: whole image                 │ user drags / clicks
-                     ▼                                   ▼
-             ┌───────────────┐                ┌───────────────────────┐
-             │ box = whole   │                │ screen px → image px  │
-             │ image         │                │ build box, draw red   │
-             └───────┬───────┘                │ tiny box? → whole img │
-                     │                        └──────────┬────────────┘
-                     └──────────────┬────────────────────┘
-                                    ▼
-                         ┌─────────────────────┐
-                         │ Crop box → blob URL │
-                         │ → model → guesses   │
-                         └──────────┬──────────┘
-                                    ▼
-                         ┌─────────────────────┐
-                         │ List labels + %     │
-                         │ status: ms, engine, │
-                         │ region size         │
-                         └─────────────────────┘
-```
-
 ---
 
 ## 2. The Major Jobs
@@ -206,16 +172,6 @@ The status `<p>` has `role="status"`, so screen readers announce updates like "T
 ---
 
 ## 3. How the Pieces Work Together
-
-```
-Job 1 ──device──▶ Job 2 ──classifier──────────────────────┐
-                    │                                      │
-                    └─ success enables picker              │
-                                 │                         ▼
-                              Job 3 ──image + first box──▶ Job 5 ──guesses, ms──▶ Job 6
-                                 │                         ▲
-                                 └─ canvas size ──▶ Job 4 ─┘ (box)
-```
 
 - **Job 1 → Job 2:** the engine choice decides where the model runs. It is also reused in every status message.
 - **Job 2 → Job 3:** the picker is disabled until the model is ready. This gating is the only thing stopping a user from classifying with no model.
