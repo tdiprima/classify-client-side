@@ -1,4 +1,4 @@
-# classify-client-side
+# classify-client-side 💠
 
 Classify any region of an image right in the browser, with an ONNX model running on your GPU (WebGPU) or CPU (WebAssembly). No server-side inference.
 
@@ -40,3 +40,9 @@ python3 -m http.server 8765 --bind 127.0.0.1
 Open http://127.0.0.1:8765/, choose an image, and drag a box.
 
 To get a Python reference for another image: `uv run export_and_reference.py path/to/image.png`.
+
+---
+
+[no-server-no-cry](./no-server-no-cry) — a much simpler in-browser image classifier. ✨ 
+
+<br>
