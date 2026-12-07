@@ -1,4 +1,4 @@
-# Classify Client-Side 🧠 
+# No server, no cry
 
 Image classification. Right in your browser. Your GPU does the heavy lifting, your data stays yours, and there's no backend to babysit.
 
