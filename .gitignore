@@ -1,0 +1,4 @@
+node_modules/
+model.onnx
+model.onnx.data
+.DS_Store

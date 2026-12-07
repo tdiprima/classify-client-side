@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Hello inference</title>
+<script type="importmap">
+  { "imports": { "onnxruntime-web/wasm": "./node_modules/onnxruntime-web/dist/ort.wasm.min.mjs" } }
+</script>
+</head>
+<body>
+<img id="img" src="tabletop-object-grid.png" alt="Test image" width="320">
+<pre id="out">Loading…</pre>
+<script type="module">
+import * as ort from 'onnxruntime-web/wasm';
+
+const IMAGE = 'tabletop-object-grid.png';
+const SIZE = 224;
+const MEAN = [0.485, 0.456, 0.406];
+const STD = [0.229, 0.224, 0.225];
+const out = document.getElementById('out');
+
+ort.env.wasm.numThreads = 1; // threads need COOP/COEP headers; not worth it for step 1
+
+// Must match preprocess() in export_and_reference.py: resize to 224x224, /255, mean/std, NCHW.
+async function preprocess(url) {
+  const bmp = await createImageBitmap(await (await fetch(url)).blob());
+  const canvas = new OffscreenCanvas(SIZE, SIZE);
+  const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(bmp, 0, 0, SIZE, SIZE);
+  const rgba = ctx.getImageData(0, 0, SIZE, SIZE).data;
+  const x = new Float32Array(3 * SIZE * SIZE);
+  for (let i = 0; i < SIZE * SIZE; i++)
+    for (let c = 0; c < 3; c++)
+      x[c * SIZE * SIZE + i] = (rgba[i * 4 + c] / 255 - MEAN[c]) / STD[c];
+  return new ort.Tensor('float32', x, [1, 3, SIZE, SIZE]);
+}
+
+try {
+  const [session, labels, input] = await Promise.all([
+    ort.InferenceSession.create('model.onnx', { executionProviders: ['wasm'] }),
+    fetch('labels.json').then(r => r.json()),
+    preprocess(IMAGE),
+  ]);
+  const logits = (await session.run({ input })).logits.data;
+  const max = Math.max(...logits);
+  const exps = Array.from(logits, v => Math.exp(v - max));
+  const sum = exps.reduce((a, b) => a + b);
+  const top = exps.map((e, i) => [i, e / sum]).sort((a, b) => b[1] - a[1]).slice(0, 5);
+  out.textContent = `${IMAGE}\n` +
+    top.map(([i, p]) => `${String(i).padStart(4)} ${labels[i].padEnd(30)} ${p.toFixed(4)}`).join('\n');
+  console.log(out.textContent);
+} catch (e) {
+  out.textContent = `Failed: ${e}`;
+  console.error(e);
+}
+</script>
+</body>
+</html>
